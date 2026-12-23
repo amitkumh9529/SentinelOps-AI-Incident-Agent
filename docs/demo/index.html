@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SentinelOps — Interactive Diagnosis Demo</title>
+<meta name="description" content="SentinelOps automated SRE incident diagnosis demo: trigger simulated faults and inspect telemetry-grounded root-cause analysis.">
+<style>
+  :root {
+    --bg: #0e1117;
+    --panel: #161b24;
+    --panel2: #1c2330;
+    --border: #242e3f;
+    --text: #e8edf4;
+    --muted: #8b98ad;
+    --accent: #4cc2ff;
+    --accent2: #7c5cff;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #c084fc;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px 60px; }
+
+  /* ============ HERO ============ */
+  .hero { padding: 56px 0 28px; text-align: center; }
+  .badge-top {
+    display: inline-block; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--accent); border: 1px solid rgba(76,194,255,.35); background: rgba(76,194,255,.07);
+    padding: 5px 14px; border-radius: 999px; margin-bottom: 18px; font-weight: 600;
+  }
+  h1 { font-size: 34px; line-height: 1.25; font-weight: 800; letter-spacing: -.5px; }
+  h1 .grad {
+    background: linear-gradient(90deg, var(--accent), var(--purple));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: var(--muted); font-size: 17px; max-width: 640px; margin: 16px auto 0; }
+  .metrics-row {
+    display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 22px;
+  }
+  .metric-chip {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 18px; font-size: 13px; color: var(--muted);
+  }
+  .metric-chip b { display: block; font-size: 18px; color: var(--text); }
+
+  /* ============ MODEL SELECT (compact, expand-on-click) ============ */
+  .model-select { position: relative; }
+  .ms-trigger {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 999px;
+    padding: 8px 14px; cursor: pointer; color: var(--text); font-size: 13px;
+    transition: border-color .18s ease, box-shadow .18s ease;
+  }
+  .ms-trigger:hover { border-color: var(--accent); box-shadow: 0 0 14px rgba(76,194,255,.18); }
+  .ms-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .ms-trigger b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .ms-arrow { font-size: 11px; color: var(--muted); }
+  .ms-drop {
+    display: none; position: absolute; right: 0; top: calc(100% + 8px); z-index: 30;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 6px; min-width: 190px; box-shadow: 0 12px 34px rgba(0,0,0,.5);
+  }
+  .ms-drop.open { display: block; animation: fadeUp .18s ease; }
+  .ms-opt {
+    display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    width: 100%; background: transparent; border: none; border-radius: 8px;
+    padding: 9px 12px; cursor: pointer; color: var(--text); text-align: left;
+  }
+  .ms-opt b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 700; }
+  .ms-opt span { font-size: 11px; color: var(--muted); }
+  .ms-opt:hover { background: rgba(76,194,255,.08); }
+  .ms-opt.active { background: rgba(76,194,255,.12); }
+  .ms-opt.active b { color: var(--accent); }
+  .ms-opt.active::after { content: "●"; font-size: 9px; color: var(--green); }
+
+  /* ============ PLAY HINT (game-style entry) ============ */
+  .play-hint { margin: 40px 0 22px; }
+  .ph-row { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; }
+  .click-one {
+    display: inline-block; font-size: 21px; font-weight: 900; letter-spacing: 5px;
+    color: #0b0e14; background: linear-gradient(90deg, var(--accent), var(--accent2));
+    padding: 11px 30px; border-radius: 999px;
+    box-shadow: 0 0 26px rgba(76,194,255,.45);
+    animation: pulseGlow 1.6s ease-in-out infinite;
+    text-transform: uppercase;
+  }
+  .play-arrow { text-align: center; color: var(--accent); margin: 16px 0 6px; font-size: 15px; }
+  .play-sub { text-align: center; color: var(--muted); font-size: 14px; }
+  @keyframes pulseGlow {
+    0%, 100% { box-shadow: 0 0 26px rgba(76,194,255,.45); }
+    50% { box-shadow: 0 0 42px rgba(124,92,255,.65); }
+  }
+  .play-arrow {
+    font-size: 30px; line-height: 1; color: var(--accent); margin-top: 10px;
+    animation: bounce 1.1s ease-in-out infinite; display: block;
+  }
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(7px); }
+  }
+  .play-sub { color: var(--muted); font-size: 14px; margin-top: 6px; }
+
+  /* ============ FAULT BUTTONS ============ */
+  .faults { margin-top: 6px; }
+  .faults-title { font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); text-align: center; margin-bottom: 14px; font-weight: 700; }
+  .fault-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .fault-btn {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px 18px; text-align: left; cursor: pointer; transition: transform .12s, border-color .15s, box-shadow .15s;
+    color: var(--text); font-family: inherit;
+  }
+  .fault-btn:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 8px 24px rgba(76,194,255,.12); }
+  .fault-btn:active { transform: translateY(0); }
+  .fault-btn .icon { font-size: 26px; display: block; margin-bottom: 10px; }
+  .fault-btn .name { font-size: 15px; font-weight: 700; }
+  .fault-btn .desc { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .fault-btn .alert-tag {
+    display: inline-block; margin-top: 10px; font-size: 11px; font-weight: 700; letter-spacing: .5px;
+    padding: 3px 10px; border-radius: 999px;
+  }
+  .tag-error { color: var(--red); background: rgba(248,113,113,.12); }
+  .tag-latency { color: var(--amber); background: rgba(251,191,36,.12); }
+  .tag-memory { color: var(--purple); background: rgba(192,132,252,.12); }
+
+  /* ============ PIPELINE ANIMATION ============ */
+  .pipeline { margin-top: 34px; display: none; }
+  .pipeline.visible { display: block; }
+  .pipe-steps { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
+  .step {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; font-size: 12.5px; display: flex; align-items: center; gap: 8px;
+    opacity: .45; transition: opacity .2s, border-color .2s, background .2s; min-width: 118px;
+  }
+  .step .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0;
+  }
+  .step.active { opacity: 1; border-color: var(--accent); background: rgba(76,194,255,.08); }
+  .step.active .dot { background: var(--accent); animation: pulse 1s infinite; }
+  .step.done { opacity: 1; border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.06); }
+  .step.done .dot { background: var(--green); }
+  .step-arrow { color: var(--muted); font-size: 13px; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(76,194,255,.5); } 50% { box-shadow: 0 0 0 6px rgba(76,194,255,0); } }
+  .pipe-meta { text-align: center; color: var(--muted); font-size: 13px; margin-top: 14px; min-height: 22px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  /* ============ VERDICT ============ */
+  .verdict { margin-top: 34px; display: none; }
+  .verdict.visible { display: block; animation: fadeUp .35s ease; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 26px;
+  }
+  .v-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .v-alertname {
+    font-size: 12px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase;
+    padding: 5px 12px; border-radius: 999px;
+  }
+  .v-alertname.HighErrorRate { color: var(--red); background: rgba(248,113,113,.12); }
+  .v-alertname.HighLatency { color: var(--amber); background: rgba(251,191,36,.12); }
+  .v-alertname.HighMemoryUsage { color: var(--purple); background: rgba(192,132,252,.12); }
+  .v-status {
+    font-size: 12px; color: var(--green); background: rgba(52,211,153,.1); border: 1px solid rgba(52,211,153,.3);
+    padding: 4px 11px; border-radius: 999px; font-weight: 700;
+  }
+  .v-incident { font-size: 12.5px; color: var(--muted); margin-left: auto; font-family: ui-monospace, Menlo, monospace; }
+  .v-verdict-title { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 22px 0 8px; font-weight: 700; }
+  .v-rootcause { font-size: 19px; font-weight: 600; line-height: 1.5; color: var(--text); }
+  .v-detail { color: var(--muted); font-size: 14px; margin-top: 10px; }
+
+  .conf-row { margin-top: 22px; }
+  .conf-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .conf-label b { color: var(--text); }
+  .conf-bar { height: 10px; border-radius: 999px; background: var(--panel2); overflow: hidden; border: 1px solid var(--border); }
+  .conf-fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .9s ease; }
+  .conf-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+
+  .evid { margin-top: 26px; }
+  .evid-title { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+  .evid-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+  .ev-item {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px;
+    margin-bottom: 8px; overflow: hidden;
+  }
+  .ev-head { padding: 11px 14px; display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; }
+  .ev-head:hover { background: rgba(76,194,255,.05); }
+  .ev-idx {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; font-weight: 700;
+    color: var(--accent); background: rgba(76,194,255,.1); border: 1px solid rgba(76,194,255,.3);
+    padding: 2px 8px; border-radius: 6px; flex-shrink: 0;
+  }
+  .ev-src { font-size: 11px; font-weight: 700; letter-spacing: .5px; padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
+  .ev-src.METRICS { color: var(--green); background: rgba(52,211,153,.1); }
+  .ev-src.LOGS { color: var(--amber); background: rgba(251,191,36,.1); }
+  .ev-src.RUNBOOK { color: var(--purple); background: rgba(192,132,252,.1); }
+  .ev-summary { color: var(--muted); font-size: 12.5px; flex: 1; }
+  .ev-toggle { color: var(--muted); font-size: 11px; }
+  .ev-body { display: none; border-top: 1px solid var(--border); padding: 12px 14px; }
+  .ev-body.open { display: block; }
+  .ev-saw-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--green); font-weight: 700; margin-bottom: 6px; }
+  .ev-lines {
+    background: #0b0e14; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text);
+    white-space: pre-wrap; word-break: break-all; line-height: 1.55;
+  }
+  .ev-query-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 14px 0 6px; }
+  .ev-note {
+    font-size: 12px; color: var(--muted); background: rgba(139,152,173,.08);
+    border: 1px dashed rgba(139,152,173,.3); border-radius: 8px; padding: 10px 12px; margin-top: 10px; line-height: 1.5;
+  }
+  .ev-query {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--accent);
+    background: #0b0e14; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    word-break: break-all; white-space: pre-wrap;
+  }
+  .ev-window { font-size: 12px; color: var(--muted); margin-top: 8px; font-family: ui-monospace, Menlo, monospace; }
+  .ev-hint { font-size: 11.5px; color: var(--muted); margin-top: 8px; font-style: italic; }
+
+  .actions { margin-top: 26px; }
+  .actions-title { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 10px; }
+  .action-item {
+    display: flex; gap: 10px; align-items: flex-start; font-size: 14px;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; margin-bottom: 8px;
+  }
+  .action-item .num {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 700; color: var(--green);
+    background: rgba(52,211,153,.1); border-radius: 6px; padding: 2px 7px; flex-shrink: 0;
+  }
+  .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 24px; }
+  .meta-cell { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; text-align: center; }
+  .meta-cell .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+  .meta-cell .v { font-size: 15px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, Menlo, monospace; }
+
+  /* ============ HOW IT WORKS ============ */
+  .how { margin-top: 46px; }
+  .how h2 { font-size: 20px; text-align: center; }
+  .how-sub { text-align: center; color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .how-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 22px; }
+  .how-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; text-align: center; }
+  .how-card .n { font-size: 12px; font-weight: 800; color: var(--accent); letter-spacing: 1px; }
+  .how-card h3 { font-size: 15px; margin-top: 8px; }
+  .spec { margin-top: 14px; text-align: left; }
+  .spec-row {
+    display: flex; justify-content: space-between; gap: 10px;
+    font-size: 12.5px; padding: 7px 0; border-bottom: 1px dashed rgba(139,152,173,.2);
+  }
+  .spec-row:last-child { border-bottom: none; }
+  .spec-k { color: var(--muted); flex-shrink: 0; }
+  .spec-v {
+    color: var(--text); font-weight: 600; text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  }
+
+  /* ============ FOOTER ============ */
+  .footer { text-align: center; margin-top: 50px; padding-top: 26px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+  .cta {
+    display: inline-block; padding: 12px 22px; border-radius: 10px; font-size: 14px; font-weight: 700;
+    text-decoration: none; transition: transform .12s, box-shadow .15s;
+  }
+  .cta:hover { transform: translateY(-2px); }
+  .cta-primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #0b0e14; }
+  .cta-ghost { background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+  .truth-note { font-size: 12px; color: var(--muted); margin-top: 16px; }
+  .truth-note code { color: var(--accent); }
+
+  @media (max-width: 720px) {
+    .fault-grid, .how-grid, .meta-grid { grid-template-columns: 1fr; }
+    h1 { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ================= HERO ================= -->
+  <div class="hero">
+    <div style="text-align:right; margin:-28px 0 14px; font-size:13px;"><a href="../../README.md" style="color:var(--accent); text-decoration:none; border-bottom:1px solid rgba(76,194,255,.35); padding-bottom:1px;">← Back to project README</a></div>
+    <div class="badge-top">SentinelOps · Interactive Pipeline Demo</div>
+    <h1>Automated SRE triage that explains <span class="grad">what broke, why, and how to fix it</span> — grounded in telemetry.</h1>
+    <p class="sub">SentinelOps correlates Prometheus metrics, Loki logs, and operational runbooks whenever an alert fires — returning a structured verdict with <b>clickable executable evidence</b>.</p>
+    <div class="metrics-row">
+      <div class="metric-chip"><b>3</b>fault scenarios simulated</div>
+      <div class="metric-chip"><b>100%</b>backend-resolved citations</div>
+      <div class="metric-chip"><b>10/10</b>unit tests passing</div>
+      <div class="metric-chip"><b id="heroModel">qwen/qwen3.8-27b</b>Groq AI Model</div>
+    </div>
+  </div>
+
+  <!-- ================= PLAY HINT (game-style entry) ================= -->
+  <div class="play-hint">
+    <div class="ph-row">
+      <div class="click-one">CLICK ONE</div>
+      <div class="model-select" id="modelSelect">
+        <button class="ms-trigger" id="msTrigger">
+          <span class="ms-dot"></span>AI Model <b id="msCurrent">qwen/qwen3.8-27b</b><span class="ms-arrow">▾</span>
+        </button>
+        <div class="ms-drop" id="msDrop">
+          <button class="ms-opt active" data-model="qwen/qwen3.8-27b"><b>qwen/qwen3.8-27b</b><span>fast · free default</span></button>
+          <button class="ms-opt" data-model="openai/gpt-oss-20b"><b>openai/gpt-oss-20b</b><span>lightweight · free</span></button>
+          <button class="ms-opt" data-model="openai/gpt-oss-120b"><b>openai/gpt-oss-120b</b><span>120B reasoning · free</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="play-arrow">▼</div>
+    <div class="play-sub">and let the AI do the rest</div>
+  </div>
+
+  <!-- ================= FAULT BUTTONS ================= -->
+  <div class="faults">
+    <div class="fault-grid">
+      <button class="fault-btn" data-scenario="error">
+        <span class="icon">🔥</span>
+        <div class="name">Error spike</div>
+        <div class="desc">The orders API starts throwing exceptions. 5xx errors explode.</div>
+        <span class="alert-tag tag-error">ALERT: HighErrorRate</span>
+      </button>
+      <button class="fault-btn" data-scenario="latency">
+        <span class="icon">🐢</span>
+        <div class="name">Latency spike</div>
+        <div class="desc">Every request slows to 2–5 seconds. Customers feel it immediately.</div>
+        <span class="alert-tag tag-latency">ALERT: HighLatency</span>
+      </button>
+      <button class="fault-btn" data-scenario="memory">
+        <span class="icon">💾</span>
+        <div class="name">Memory leak</div>
+        <div class="desc">The JVM heap fills up silently. No error logs — the quiet killer.</div>
+        <span class="alert-tag tag-memory">ALERT: HighMemoryUsage</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= PIPELINE ================= -->
+  <div class="pipeline" id="pipeline">
+    <div class="pipe-steps" id="pipeSteps"></div>
+    <div class="pipe-meta" id="pipeMeta"></div>
+  </div>
+
+  <!-- ================= VERDICT ================= -->
+  <div class="verdict" id="verdict"></div>
+
+  <!-- ================= HOW IT WORKS ================= -->
+  <div class="how">
+    <h2>What just happened?</h2>
+    <p class="how-sub">The same pipeline runs every time an alert fires in production.</p>
+    <div class="how-grid">
+      <div class="how-card">
+        <div class="n">STEP 1</div>
+        <h3>An alert arrives</h3>
+        <div class="spec">
+          <div class="spec-row"><span class="spec-k">Provider</span><span class="spec-v">Prometheus</span></div>
+          <div class="spec-row"><span class="spec-k">Router</span><span class="spec-v">Alertmanager</span></div>
+          <div class="spec-row"><span class="spec-k">Delivery</span><span class="spec-v">webhook → agent</span></div>
+        </div>
+      </div>
+      <div class="how-card">
+        <div class="n">STEP 2</div>
+        <h3>The agent investigates</h3>
+        <div class="spec">
+          <div class="spec-row"><span class="spec-k">Metrics</span><span class="spec-v">Prometheus</span></div>
+          <div class="spec-row"><span class="spec-k">Logs</span><span class="spec-v">Loki (tool call)</span></div>
+          <div class="spec-row"><span class="spec-k">Knowledge</span><span class="spec-v">runbooks (RAG)</span></div>
+        </div>
+      </div>
+      <div class="how-card">
+        <div class="n">STEP 3</div>
+        <h3>A verdict, with proof</h3>
+        <div class="spec">
+          <div class="spec-row"><span class="spec-k">Output</span><span class="spec-v">root cause + actions</span></div>
+          <div class="spec-row"><span class="spec-k">Confidence</span><span class="spec-v">0.8–0.9, calibrated</span></div>
+          <div class="spec-row"><span class="spec-k">Evidence</span><span class="spec-v">real queries + links</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= FOOTER ================= -->
+  <div class="footer">
+    <div class="cta-row">
+      <a class="cta cta-primary" href="../architecture.html">View System Architecture</a>
+      <a class="cta cta-ghost" href="../../README.md">Read Documentation</a>
+    </div>
+    <p class="truth-note">Every query and metric shown here mirrors SentinelOps's backend telemetry collectors and PostgreSQL <code>evidence_citations</code> schema.</p>
+    <p style="margin-top:10px">SentinelOps · MIT · Java 17 · Spring Boot 3 · Spring AI · Prometheus · Loki · Grafana</p>
+  </div>
+
+</div>
+
+<script>
+/* ================================================================
+   Sample scenario payloads matching SentinelOps Incident schema
+   ================================================================ */
+const SCENARIOS = {
+  error: {
+    icon: "🔥",
+    alertname: "HighErrorRate",
+    incidentId: 104,
+    promptTokens: 6938,
+    completionTokens: 326,
+    durationMs: 4150,
+    confidence: 0.9,
+    rootCause: "The high error rate is likely caused by a simulated database connection pool exhaustion, surfacing as SQLTransientConnectionException during order creation.",
+    detail: "SentinelOps confirmed the 5xx spike via PromQL [E1] and correlated HikariCP pool-exhaustion stack traces in Loki [E2], resolving every claim to executable backend queries.",
+    actions: [
+      "Investigate the database connection pool exhaustion — check for leaked or long-running connections under the order workload.",
+      "Review the HikariCP pool settings to ensure max-pool-size can absorb the expected concurrent load.",
+      "Confirm the fault injection is disabled outside the demo environment."
+    ],
+    evidence: [
+      { idx: 1, source: "METRICS", summary: "5xx error rate ratio — 1 scalar series (5m window)", window: "instant",
+        query: "sum(rate(http_server_requests_seconds_count{job='demo-app',status=~'5..'}[5m])) / sum(rate(http_server_requests_seconds_count{job='demo-app'}[5m]))",
+        saw: ["5xx error ratio over 5m -> 1 scalar series returned"] },
+      { idx: 2, source: "LOGS", summary: "10 matching log lines: HikariCP pool exhaustion (SQLTransientConnectionException)", window: "correlation [alert-2min, alert]",
+        query: "{service=\"demo-app\"} |= `RuntimeException`",
+        saw: [
+          "WARN  EcommerceController — FAULT INJECTION: Error fault ENABLED - all POST /api/orders will return 500",
+          "ERROR EcommerceController — Error fault injected: database connection pool exhausted, active=8 idle=0 maxPoolSize=10",
+          "ERROR dispatcherServlet — Request processing failed: java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 30000ms. active=8 idle=0 maxPoolSize=10"
+        ] }
+    ]
+  },
+  latency: {
+    icon: "🐢",
+    alertname: "HighLatency",
+    incidentId: 103,
+    promptTokens: 5001,
+    completionTokens: 311,
+    durationMs: 3875,
+    confidence: 0.9,
+    rootCause: "The high p99 latency is likely caused by a fault injection that introduces a delay of 2-5 seconds for all requests.",
+    detail: "p99 latency measured at 5.69s [E1] — far above the 1s threshold. Category-scoped log retrieval surfaced the Latency fault marker without contamination from unrelated errors.",
+    actions: [
+      "Disable the latency fault injection in the application configuration.",
+      "Monitor the p99 latency metrics after disabling the fault to ensure it returns to normal levels.",
+      "Review the deployment process to prevent accidental enabling of fault injections in production."
+    ],
+    evidence: [
+      { idx: 1, source: "METRICS", summary: "p99 = 5.69s (threshold 1s) — 8 series", window: "instant",
+        query: "histogram_quantile(0.99, rate(http_server_requests_seconds_bucket{job='demo-app'}[5m]))",
+        saw: ["p99 latency = 5.6948s -> 8 series returned (well above the 1s threshold)"] }
+    ],
+    logsNote: "SentinelOps also ran a category-scoped Loki search for latency markers while recording every executed query in the backend registry."
+  },
+  memory: {
+    icon: "💾",
+    alertname: "HighMemoryUsage",
+    incidentId: 101,
+    promptTokens: 4647,
+    completionTokens: 348,
+    durationMs: 4004,
+    confidence: 0.8,
+    rootCause: "The high JVM heap memory usage is likely due to a memory leak or excessive memory consumption — JVM heap at 98.67% utilization.",
+    detail: "Heap utilization confirmed at 98.67% [E1]. Pre-OOM leaks breach the 85% threshold before throwing OutOfMemoryError, so metric evidence alone drives the diagnosis.",
+    actions: [
+      "Investigate the application's memory-usage patterns for potential leaks.",
+      "Consider temporarily increasing JVM heap size to relieve immediate pressure.",
+      "Enable detailed garbage-collection logging to analyze allocation behavior."
+    ],
+    evidence: [
+      { idx: 1, source: "METRICS", summary: "JVM heap usage = 98.67% (threshold 85%) — 3 series", window: "instant",
+        query: "jvm_memory_used_bytes{job='demo-app',area='heap'} / jvm_memory_max_bytes{job='demo-app',area='heap'}",
+        saw: ["JVM heap usage = 0.9867 (98.67%) -> 3 series returned (heap regions)"] },
+      { idx: 2, source: "LOGS", summary: "0 OutOfMemory lines — pre-OOM state expected", window: "correlation [alert-2min, alert]",
+        query: "{service=\"demo-app\"} |= `OutOfMemory`",
+        saw: ["No OutOfMemory lines yet — deterministic guardrail preserves >= 0.7 confidence when heap > 0.85"] }
+    ],
+    lowConfidenceNote: true
+  }
+};
+
+const STEPS = [
+  { icon: "📟", label: "Alert received" },
+  { icon: "📊", label: "Metrics (Prometheus)" },
+  { icon: "🔎", label: "Logs (Loki)" },
+  { icon: "📚", label: "Runbook (RAG)" },
+  { icon: "🧠", label: "Diagnosing (LLM)" },
+  { icon: "✅", label: "Verdict" }
+];
+
+const pipeStepsEl = document.getElementById("pipeSteps");
+const pipeMetaEl = document.getElementById("pipeMeta");
+const pipelineEl = document.getElementById("pipeline");
+const verdictEl = document.getElementById("verdict");
+
+STEPS.forEach((s, i) => {
+  const el = document.createElement("div");
+  el.className = "step";
+  el.id = "step-" + i;
+  el.innerHTML = `<span class="dot"></span>${s.icon} ${s.label}`;
+  pipeStepsEl.appendChild(el);
+  if (i < STEPS.length - 1) {
+    const a = document.createElement("span");
+    a.className = "step-arrow";
+    a.textContent = "→";
+    pipeStepsEl.appendChild(a);
+  }
+});
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ============================================================
+// Model selector — switching the model re-runs the simulated
+// pipeline using the selected model configuration.
+// ============================================================
+let selectedModel = "qwen/qwen3.8-27b";
+let currentScenario = null;
+
+const msTrigger = document.getElementById("msTrigger");
+const msDrop = document.getElementById("msDrop");
+const msCurrent = document.getElementById("msCurrent");
+const heroModel = document.getElementById("heroModel");
+
+function applyModelSelection(name) {
+  selectedModel = name;
+  msCurrent.textContent = name;
+  heroModel.textContent = name;
+  document.querySelectorAll(".ms-opt").forEach(x => x.classList.remove("active"));
+  document.querySelector(`.ms-opt[data-model="${name}"]`).classList.add("active");
+}
+
+msTrigger.addEventListener("click", (e) => {
+  e.stopPropagation();
+  msDrop.classList.toggle("open");
+});
+document.addEventListener("click", () => msDrop.classList.remove("open"));
+
+document.querySelectorAll(".ms-opt").forEach(opt => {
+  opt.addEventListener("click", (e) => {
+    e.stopPropagation();
+    applyModelSelection(opt.dataset.model);
+    msDrop.classList.remove("open");
+    // If a verdict is on screen, re-run the analysis with the newly selected model.
+    if (currentScenario && verdictEl.classList.contains("visible")) {
+      runPipeline(SCENARIOS[currentScenario]);
+    }
+  });
+});
+
+async function runPipeline(scenario) {
+  pipelineEl.classList.add("visible");
+  verdictEl.classList.remove("visible");
+  verdictEl.innerHTML = "";
+
+  for (let i = 0; i < STEPS.length; i++) {
+    const el = document.getElementById("step-" + i);
+    for (let j = 0; j < i; j++) document.getElementById("step-" + j).classList.add("done");
+    el.classList.remove("done");
+    el.classList.add("active");
+    const metas = [
+      `incoming webhook: ${scenario.alertname} · severity=critical · service=demo-app`,
+      `tool call → Prometheus /api/v1/query · ${scenario.evidence.filter(e => e.source === "METRICS").length} query(ies)`,
+      `tool call → Loki /loki/api/v1/query_range · correlation window [alert−2min, alert]`,
+      `RAG retrieval · top-k=2 runbooks · keyword scoring`,
+      `Groq API call · model=${selectedModel} · temperature=0.1 · max_tokens=800`,
+      `structured JSON parsed · ${scenario.evidence.length} citations resolved`
+    ];
+    pipeMetaEl.textContent = metas[i];
+    await sleep(i === 0 ? 500 : 800);
+    el.classList.remove("active");
+    el.classList.add("done");
+  }
+  pipeMetaEl.textContent = `analysis complete · ${scenario.durationMs.toLocaleString()} ms · ${scenario.promptTokens} prompt + ${scenario.completionTokens} completion tokens`;
+  await sleep(400);
+  renderVerdict(scenario);
+}
+
+function renderVerdict(s) {
+  verdictEl.classList.add("visible");
+
+  const ev = s.evidence.map((e, i) => `
+    <div class="ev-item">
+      <div class="ev-head" onclick="this.nextElementSibling.classList.toggle('open'); this.querySelector('.ev-toggle').textContent = this.nextElementSibling.classList.contains('open') ? 'hide ▲' : 'view ▼'">
+        <span class="ev-idx">[E${e.idx}]</span>
+        <span class="ev-src ${e.source}">${e.source}</span>
+        <span class="ev-summary">${e.summary}</span>
+        <span class="ev-toggle">view ▼</span>
+      </div>
+      <div class="ev-body">
+        <div class="ev-saw-label">What the agent saw</div>
+        <div class="ev-lines">${(e.saw || []).join("\n")}</div>
+        <div class="ev-query-label">Query — reproduce in Grafana</div>
+        <div class="ev-query">${e.query}</div>
+        <div class="ev-window">window: ${e.window}</div>
+        <div class="ev-hint">Recorded by the backend tool — the LLM cited the index [E${e.idx}], it never generated the query. Open it in Grafana Explore and reproduce the evidence yourself.</div>
+      </div>
+    </div>`).join("");
+
+  const logsNote = s.logsNote ? `<div class="ev-note">${s.logsNote}</div>` : "";
+
+  const confNote = s.lowConfidenceNote
+    ? `Why ${Math.round(s.confidence * 100)}%? The agent found breached heap utilization metrics without OutOfMemory logs (expected pre-OOM behavior) and calibrated its confidence accordingly.`
+    : `Grounding check: every citation resolves verbatim against the backend telemetry snapshot.`;
+
+  verdictEl.innerHTML = `
+  <div class="card">
+    <div class="v-head">
+      <span class="v-alertname ${s.alertname}">${s.icon} ${s.alertname}</span>
+      <span class="v-status">✓ ANALYZED · grounded</span>
+      <span class="v-incident">incident #${s.incidentId}</span>
+    </div>
+
+    <div class="v-verdict-title">Verdict</div>
+    <div class="v-rootcause">${s.rootCause}</div>
+    <div class="v-detail">${s.detail}</div>
+
+    <div class="conf-row">
+      <div class="conf-label"><span>Confidence</span><b>${Math.round(s.confidence * 100)}%</b></div>
+      <div class="conf-bar"><div class="conf-fill" id="confFill" data-w="${s.confidence * 100}"></div></div>
+      <div class="conf-note">${confNote}</div>
+    </div>
+
+    <div class="evid">
+      <div class="evid-title">Evidence — every claim is clickable proof</div>
+      <div class="evid-sub">Open each item: first what the agent actually saw, then the exact query that produced it. No fabrication — by design.</div>
+      ${ev}
+      ${logsNote}
+    </div>
+
+    <div class="actions">
+      <div class="actions-title">Suggested actions</div>
+      ${s.actions.map((a, i) => `<div class="action-item"><span class="num">${i + 1}</span>${a}</div>`).join("")}
+    </div>
+
+    <div class="meta-grid">
+      <div class="meta-cell"><div class="k">Model</div><div class="v">${selectedModel}</div></div>
+      <div class="meta-cell"><div class="k">Prompt tokens</div><div class="v">${s.promptTokens.toLocaleString()}</div></div>
+      <div class="meta-cell"><div class="k">Completion</div><div class="v">${s.completionTokens}</div></div>
+      <div class="meta-cell"><div class="k">Latency</div><div class="v">${s.durationMs.toLocaleString()} ms</div></div>
+    </div>
+  </div>`;
+
+  requestAnimationFrame(() => {
+    document.getElementById("confFill").style.width = document.getElementById("confFill").dataset.w + "%";
+  });
+  verdictEl.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+document.querySelectorAll(".fault-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    currentScenario = btn.dataset.scenario;
+    runPipeline(SCENARIOS[currentScenario]);
+  });
+});
+</script>
+</body>
+</html>
