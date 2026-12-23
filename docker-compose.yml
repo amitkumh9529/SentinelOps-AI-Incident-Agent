@@ -1,0 +1,171 @@
+# SentinelOps - Docker Compose Stack
+# Starts the monitored microservice, observability pipeline, PostgreSQL, and SentinelOps Agent.
+# Usage: docker compose up -d
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  postgres_data:
+
+services:
+  # ============================================================
+  # 1. Demo App - monitored e-commerce sample microservice
+  # ============================================================
+  demo-app:
+    build:
+      context: .
+      dockerfile: demo-app/Dockerfile
+    container_name: sentinelops-demo
+    ports:
+      - "8080:8080"
+    networks:
+      - monitoring
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    restart: unless-stopped
+
+  # ============================================================
+  # 2. Prometheus - metrics scraping and alert rule evaluation
+  # ============================================================
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: sentinelops-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  # ============================================================
+  # 3. Alertmanager - alert routing, grouping, and webhook delivery
+  # ============================================================
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: sentinelops-alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  # ============================================================
+  # 4. Loki - log aggregation
+  # ============================================================
+  loki:
+    image: grafana/loki:2.9.4
+    container_name: sentinelops-loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/local-config.yaml
+      - loki_data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  # ============================================================
+  # 5. Promtail - ships container stdout logs to Loki
+  # ============================================================
+  promtail:
+    image: grafana/promtail:2.9.4
+    container_name: sentinelops-promtail
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./loki/promtail-config.yml:/etc/promtail/config.yml
+    command: -config.file=/etc/promtail/config.yml
+    networks:
+      - monitoring
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # ============================================================
+  # 6. Grafana - metrics/logs visualization and Explore deep-links
+  # ============================================================
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: sentinelops-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
+  # ============================================================
+  # 7. PostgreSQL - incident persistence and audit snapshots
+  # ============================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: sentinelops-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=sentinelops
+      - POSTGRES_USER=sentinelops
+      - POSTGRES_PASSWORD=sentinelops123
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  # ============================================================
+  # 8. SentinelOps Agent - core root-cause analysis service
+  # ============================================================
+  sentinelops-agent:
+    build:
+      context: .
+      dockerfile: agent-app/Dockerfile
+    container_name: sentinelops-agent
+    ports:
+      - "8081:8081"
+    networks:
+      - monitoring
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/sentinelops
+      - SPRING_DATASOURCE_USERNAME=sentinelops
+      - SPRING_DATASOURCE_PASSWORD=sentinelops123
+      - PROMETHEUS_URL=http://prometheus:9090
+      - LOKI_URL=http://loki:3100
+      - ALERTMANAGER_URL=http://alertmanager:9093
+      - GRAFANA_URL=http://localhost:3000
+      - SPRING_AI_OPENAI_BASE_URL=${GROQ_BASE_URL:-https://api.groq.com/openai}
+      - SPRING_AI_OPENAI_API_KEY=${GROQ_API_KEY:-your-groq-api-key-here}
+      - SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=${GROQ_MODEL:-qwen/qwen3.8-27b}
+    depends_on:
+      - postgres
+      - prometheus
+      - loki
+    restart: unless-stopped
