@@ -1,0 +1,69 @@
+# SentinelOps Agent configuration
+server:
+  port: 8081
+
+spring:
+  application:
+    name: sentinelops-agent
+
+  # Database
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sentinelops}
+    username: ${SPRING_DATASOURCE_USERNAME:sentinelops}
+    password: ${SPRING_DATASOURCE_PASSWORD:sentinelops123}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  # Spring AI - Groq OpenAI-compatible endpoint configuration
+  # Spring AI appends /v1/chat/completions to base-url automatically.
+  ai:
+    openai:
+      base-url: ${GROQ_BASE_URL:https://api.groq.com/openai}
+      api-key: ${GROQ_API_KEY:your-groq-api-key-here}
+      chat:
+        options:
+          model: ${GROQ_MODEL:qwen/qwen3.8-27b}
+          temperature: 0.1
+          max-tokens: 800
+
+# External observability endpoints (overridden by env vars in Docker)
+app:
+  prometheus:
+    url: ${PROMETHEUS_URL:http://localhost:9090}
+  loki:
+    url: ${LOKI_URL:http://localhost:3100}
+  alertmanager:
+    url: ${ALERTMANAGER_URL:http://localhost:9093}
+  grafana:
+    url: ${GRAFANA_URL:http://localhost:3000}
+  # Selectable Groq free-tier models exposed via GET /api/models and webhook "model" override
+  ai:
+    models:
+      - name: qwen/qwen3.8-27b
+        model: qwen/qwen3.8-27b
+      - name: openai/gpt-oss-20b
+        model: openai/gpt-oss-20b
+      - name: openai/gpt-oss-120b
+        model: openai/gpt-oss-120b
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    prometheus:
+      enabled: true
+
+# Logging
+logging:
+  level:
+    io.sentinelops.agent: DEBUG
+    org.springframework.ai: INFO
